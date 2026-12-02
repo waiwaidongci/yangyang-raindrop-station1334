@@ -16,6 +16,8 @@ def publication(run_id):
         review = reviews.retrieve(conn, run_id)
     if review is None or review["verdict"] != Verdict.APPROVE:
         raise Problem(409, "release_not_approved", "Publication requires reviewer approval.")
+    # A parameter set suspended by a later audit does not retract handoffs that
+    # were already issued: they keep reading back as usual.
     return {
         "release_id": run_id,
         "resource": RESOURCE,

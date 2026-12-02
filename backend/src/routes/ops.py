@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 
 from src.cache import client
 from src.database import pool
+from src.domain import audit as stats
 from src.domain import contract, decision
 from src.enums import Role
 from src.models import audit
@@ -30,6 +31,17 @@ def workflow():
         "observation": contract.Observation.model_json_schema(),
         "parameters": contract.Parameters.model_json_schema(),
         "handoff_rule": decision.RULE,
+        "blind_audit": {
+            "metric": stats.RULE["metric"],
+            "definition": stats.RULE["definition"],
+            "operator": stats.RULE["operator"],
+            "default_threshold": stats.RULE["threshold"],
+            "sample_size_default": stats.DEFAULT_SAMPLE_SIZE,
+            "design": "stratified by the original verdict, weights fixed at draw time",
+            "unknowns": ["not_returned", "voided", "dispatched_first"],
+            "on_failure": stats.RULE["on_failure"],
+            "on_success": stats.RULE["on_success"],
+        },
     }
 
 

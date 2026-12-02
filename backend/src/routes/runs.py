@@ -6,9 +6,9 @@ from fastapi import APIRouter, Depends, Header, Query
 from src.cache import write_allowed
 from src.enums import Role, RunState
 from src.errors import Problem
-from src.principal import current_user, require
+from src.principal import require, require_any
 from src.schemas.runs import RunDetail, RunInput, RunItem
-from src.services import runs
+from src.services import blind, runs
 
 
 router = APIRouter(prefix="/runs", tags=["Model runs"])
@@ -25,16 +25,24 @@ def submit(
     return runs.submit(data, user["id"], key)
 
 
+@router.get("/eligibility")
+def eligibility(
+    neighbors: Annotated[int, Query(ge=5, le=32)] = 15,
+    _user=Depends(require(Role.ANALYST)),
+):
+    return blind.eligibility({"neighbors": neighbors})
+
+
 @router.get("", response_model=list[RunItem])
 def list_runs(
     state: RunState | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
-    _user=Depends(current_user),
+    _user=Depends(require_any(Role.ANALYST, Role.REVIEWER, Role.READER)),
 ):
     return runs.list_runs(state, limit, offset)
 
 
 @router.get("/{run_id}", response_model=RunDetail)
-def detail(run_id: UUID, _user=Depends(current_user)):
+def detail(run_id: UUID, _user=Depends(require_any(Role.ANALYST, Role.REVIEWER, Role.READER))):
     return runs.detail(run_id)

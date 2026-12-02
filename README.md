@@ -13,13 +13,14 @@ curl --fail http://127.0.0.1:18249/api/workflow
 
 直接访问 API 使用端口 19249，通过网关使用 18249，PostgreSQL 映射至 17749。所有对外端口绑定到回环地址。`/openapi.json` 提供请求与响应结构。Redis、PostgreSQL、API、后台作业和 Nginx 网关各自带健康检查。
 
-首次启动会按 `SEED_DEMO=true` 准备 `disdrometer-R11-event.csv` 的合成观测及三种角色。可在容器里执行 `docker compose exec -T backend python -m scripts.seed_demo` 重跑装载。密码 `Local-raindrop-2026!` 仅供本地演示。非演示部署应设置独立的 `JWT_SECRET` 和 `POSTGRES_PASSWORD`，禁用 `SEED_DEMO`，并按部署环境配置 TLS。手工清理使用 `docker compose down`。只有明确要清除本地数据时才加 `-v`。
+首次启动会按 `SEED_DEMO=true` 准备 `disdrometer-R11-event.csv` 的合成观测及四种角色。可在容器里执行 `docker compose exec -T backend python -m scripts.seed_demo` 重跑装载。密码 `Local-raindrop-2026!` 仅供本地演示。非演示部署应设置独立的 `JWT_SECRET` 和 `POSTGRES_PASSWORD`，禁用 `SEED_DEMO`，并按部署环境配置 TLS。手工清理使用 `docker compose down`。只有明确要清除本地数据时才加 `-v`。
 
 | 用户 | 角色权限 |
 |---|---|
 | analyst | 导入观测、提交计算、浏览并下载已发布产物 |
-| reviewer | 审核门槛、记录最终结论、读取审计、下载已发布产物 |
+| reviewer | 审核门槛、记录最终结论、读取审计、开盲查轮次并定案、下载已发布产物 |
 | reader | 查看观测、运行摘要和已发布产物 |
+| auditor | 只填写盲查表：看得到帧的测量值，看不到原评分、原判定与所属层 |
 
 ## 按班次交接
 
@@ -30,6 +31,22 @@ curl --fail http://127.0.0.1:18249/api/workflow
 5. 审核员检查 局部离群因子 LOF 指标 `candidate_fraction`。门槛为 ≤ 0.25，低质量输出只能拒绝。
 6. 审核员向 `PUT /api/runs/{id}/review` 写入 `approve` 或 `reject` 及说明。
 7. 下游从 `GET /api/runs/{id}/release` 取带输入 SHA-256 的发布清单，并从同前缀的 `release.csv` 获取观测级或特征级交付。
+
+## 盲查漏判率
+
+漏判率是**异常帧中原判正常的比例**。盲查员看不到原评分和判定，因此这一层流程独立于常规审核。
+
+1. 审核员对一次 `succeeded` 运行调用 `POST /api/runs/{id}/audit` 锁定样本：按原判定分层（`flagged` / `normal`），按 `N_h/n_h` 固定抽样权重，`seed` 可复现。盲查员随后通过 `GET /api/audit/rounds/{id}/sheets` 只看到测量值。
+2. `POST /api/audit/rounds/{id}/dispatch` 把抽中的疑点（`flagged` 层）照常发给订正队；发单与交卷按**确认序号**排序。
+3. 盲查员逐帧 `POST /api/audit/rounds/{id}/sheets/{item_id}` 交卷，或 `.../void` 作废。重复提交同一答案只计一票，改答案被拒。
+4. 以下帧按**未知**计，不补抽，仍按原抽样权重参与上下界：
+   - `not_returned`：到期未回；
+   - `voided`：作废；
+   - `dispatched_first`：该帧的发单确认早于交卷确认。
+5. `POST /api/audit/rounds/{id}/close` 冻结结果并给出漏判率上下界：下界把未知帧推到最有利一侧，上界把 `normal` 层的未知帧全部当作被漏掉的异常。
+6. **上界过站定限值，或根本算不出（无可用分母），即停用该组参数**（`parameter_key` 由算法版本与参数规范化哈希而来），并开新批重审；新批达标（上界不超限）才解禁。停用期间：同一批不能再开盲查、不能批准或发布；已发出的交接照常回读。该次运行自身的盲查若判失败，即便参数组后来被新批解禁，这一次运行的产物也不能再被批准。
+
+`GET /api/runs/eligibility?neighbors=<n>` 查询某组参数当前是否可用。默认限值 0.10、默认样本量 60，可在开轮次时覆盖。判定规则同时出现在 `/api/workflow` 的 `blind_audit`。
 
 登录请求样例
 

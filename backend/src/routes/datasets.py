@@ -8,7 +8,7 @@ from src.cache import write_allowed
 from src.domain.contract import RESOURCE
 from src.enums import Role
 from src.errors import Problem
-from src.principal import current_user, require
+from src.principal import require, require_any
 from src.schemas.datasets import DatasetDetail, DatasetInput, DatasetItem
 from src.services import csv_ingest, datasets
 
@@ -20,7 +20,7 @@ router = APIRouter(prefix=f"/{RESOURCE}", tags=["Observation batches"])
 def list_batches(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
-    _user=Depends(current_user),
+    _user=Depends(require_any(Role.ANALYST, Role.REVIEWER, Role.READER)),
 ):
     return datasets.list_batches(limit, offset)
 
@@ -54,5 +54,5 @@ async def ingest_csv(
 
 
 @router.get("/{dataset_id}", response_model=DatasetDetail)
-def inspect(dataset_id: UUID, _user=Depends(current_user)):
+def inspect(dataset_id: UUID, _user=Depends(require_any(Role.ANALYST, Role.REVIEWER, Role.READER))):
     return datasets.detail(dataset_id)

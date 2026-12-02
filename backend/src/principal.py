@@ -35,3 +35,15 @@ def require(role: Role):
             raise Problem(403, "forbidden", f"Action requires role: {role}.")
         return user
     return check
+
+
+def require_any(*roles: Role):
+    """Allow several roles; used to keep blind auditors away from scored output."""
+    allowed = set(roles)
+
+    def check(user=Depends(current_user)):
+        if user["role"] not in allowed:
+            raise Problem(403, "forbidden", "Action requires a different role.")
+        return user
+
+    return check
